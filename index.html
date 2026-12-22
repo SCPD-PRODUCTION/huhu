@@ -1,0 +1,415 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Trainz Mod Extractor</title>
+<meta name="claude:search" content="Alat web untuk mod Trainz: buka zip, lihat mesh .im dalam 3D, ganti dengan model 3D sendiri (OBJ, GLB, glTF, FBX, STL, PLY, DAE), lalu convert kembali ke format .im Trainz atau ke OBJ, GLB, STL. Texture dikonversi TGA/PNG. Berjalan di browser.">
+<style>
+:root{--bg:#f6f7f9;--fg:#15181d;--mut:#5d6672;--card:#fff;--bd:#d9dde3;--ac:#d9480f;--acfg:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14171b;--fg:#eceff3;--mut:#9aa4b0;--card:#1d2127;--bd:#2f353d;--ac:#ff7a3d;--acfg:#14171b}}
+:root[data-theme="dark"]{--bg:#14171b;--fg:#eceff3;--mut:#9aa4b0;--card:#1d2127;--bd:#2f353d;--ac:#ff7a3d;--acfg:#14171b}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1150px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 2px}h2{font-size:15px;margin:0}p.s{margin:0 0 14px;color:var(--mut)}
+#drop{border:2px dashed var(--bd);border-radius:12px;padding:16px;text-align:center;background:var(--card);cursor:pointer}
+#drop.on{border-color:var(--ac)}
+#slots{display:grid;grid-template-columns:1fr;gap:12px;margin-top:12px}
+.slot{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}
+#pvw{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-top:12px}
+#pvt{font-size:13px;color:var(--mut);margin-bottom:6px}
+canvas{width:100%;height:420px;display:block;touch-action:none;border-radius:8px;background:var(--bg)}
+.slot{cursor:pointer}.slot.act{border-color:var(--ac);box-shadow:0 0 0 1px var(--ac)}
+select,input[type=number]{background:var(--bg);color:var(--fg);border:1px solid var(--bd);border-radius:8px;padding:7px;font:13px inherit;max-width:100%}
+input[type=number]{width:80px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}
+.info{font-size:13px;color:var(--mut);min-height:20px}
+.b{background:var(--ac);color:var(--acfg);border:0;border-radius:8px;padding:8px 12px;font:600 13px inherit;cursor:pointer}
+.b.g{background:none;color:var(--fg);border:1px solid var(--bd)}
+.b:disabled{opacity:.4;cursor:default}
+#bar{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+#st{margin:10px 0 0;color:var(--mut);font-size:13px;min-height:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>Trainz Mod Extractor</h1>
+<p class="s">Buka zip mod Trainz (opsional), pilih satu objek, ganti dengan model 3D sendiri, lalu convert ke .im atau format lain. Semua diproses di browser.</p>
+<div id="drop">Tarik file mod .zip ke sini atau klik untuk memilih<input id="f" type="file" accept=".zip" hidden></div>
+<div id="st"></div>
+<div id="pvw"><div id="pvt">Preview: belum ada objek</div><canvas id="pv"></canvas></div>
+<div id="slots"></div>
+<div id="bar"><select id="gfmt"><option value="im">.im (Trainz)</option><option value="obj">OBJ + MTL</option><option value="glb">GLB</option><option value="stl">STL</option></select><button class="b g" id="e2">Gabung per nama &amp; ekspor semua mesh (ZIP)</button><button class="b g" id="e3">Semua texture (ZIP PNG)</button></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/libs/fflate.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/OBJLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/FBXLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/STLLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/PLYLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/ColladaLoader.js"></script>
+<script>
+const $=s=>document.querySelector(s),low=s=>s.toLowerCase(),safe=s=>s.replace(/[^\w.-]+/g,'_').replace(/_+/g,'_').replace(/^_|_$/g,'')||'x';
+const dirOf=p=>p.slice(0,p.lastIndexOf('/')+1),st=t=>$('#st').textContent=t;
+let Z,idx={},tc={},cur=null,dl=null,busy=false;
+try{window.claude&&claude.use('downloads').then(d=>dl=d).catch(()=>{})}catch(e){}
+
+/* ---------- parser .im ---------- */
+function parseIM(buf){
+  const d=new DataView(buf),u=o=>d.getUint32(o,true),tag=o=>String.fromCharCode(...new Uint8Array(buf,o,4));
+  if(tag(0)!=='JIRF'||tag(8)!=='IDXM')throw new Error('bukan file .im Trainz');
+  const total=Math.min(u(4)+8,buf.byteLength),out=[];out.extra=[];let p=12;
+  while(p+8<=total){
+    const t=tag(p),s=u(p+4),b=p+8;
+    if(t==='CHNK'){
+      let q=b+8,e=b+s,mat=null,g=null;
+      while(q+8<=e){
+        const st2=tag(q),ss=u(q+4),bb=q+8;
+        if(st2==='MATL'){
+          const nl=u(bb+4),raw=new Uint8Array(buf,bb,ss),str=String.fromCharCode(...raw);
+          const name=str.substr(8,nl).split('\0')[0],m=str.match(/([\x20-\x7e]+?)\.texture\0/);
+          mat={name,tex:m?m[1].split(/[\\/]/).pop():null,dc:m?[0,1,2].map(j=>d.getFloat32(bb+8+nl+12+j*4,true)):null};
+        }else if(st2==='GEOM'){
+          const vc=u(bb+16),tc2=u(bb+20),ic=u(bb+24),ex=u(bb+36);let o=bb+40+ex;
+          const vf=new Float32Array(buf.slice(o,o+vc*20));o+=vc*20;
+          const ix=new Uint16Array(buf.slice(o,o+ic*2));o+=ic*2;
+          const nr=new Float32Array(buf.slice(o,o+vc*12));
+          g={vf,ix,nr,vc};
+        }
+        q+=8+ss;
+      }
+      if(g)out.push({mat,g});
+    }else if(t==='ATCH')out.extra.push(new Uint8Array(buf.slice(p,p+8+s)));
+    p+=8+s;
+  }
+  return out;
+}
+
+/* ---------- texture ---------- */
+function tga(b){
+  const v=new DataView(b),u8=new Uint8Array(b),it=u8[2],w=v.getUint16(12,true),h=v.getUint16(14,true),bpp=u8[16],top=u8[17]&32,n=bpp>>3;
+  if(![2,3,10,11].includes(it)||![8,24,32].includes(bpp))throw new Error('TGA tidak didukung');
+  let o=18+u8[0]+(u8[1]?v.getUint16(5,true)*(v.getUint8(7)>>3):0);
+  const raw=new Uint8Array(w*h*n);
+  if(it<9)raw.set(u8.subarray(o,o+raw.length));
+  else{let r=0;while(r<raw.length){const c=u8[o++],k=(c&127)+1;if(c&128){for(let i=0;i<k;i++)raw.set(u8.subarray(o,o+n),(r++)*n);o+=n}else{raw.set(u8.subarray(o,o+k*n),r*n);r+=k;o+=k*n}}}
+  const d=new Uint8ClampedArray(w*h*4);
+  for(let y=0;y<h;y++){const sy=top?y:h-1-y;for(let x=0;x<w;x++){const s=(sy*w+x)*n,t=(y*w+x)*4;
+    if(n===1){d[t]=d[t+1]=d[t+2]=raw[s];d[t+3]=255}else{d[t]=raw[s+2];d[t+1]=raw[s+1];d[t+2]=raw[s];d[t+3]=n===4?raw[s+3]:255}}}
+  return{w,h,d,a:n===4};
+}
+async function decode(e){
+  const b=await e.async('arraybuffer');
+  if(/\.tga$/i.test(e.name))return tga(b);
+  const bm=await createImageBitmap(new Blob([b])),c=document.createElement('canvas');c.width=bm.width;c.height=bm.height;
+  const x=c.getContext('2d');x.drawImage(bm,0,0);const id=x.getImageData(0,0,c.width,c.height);
+  return{w:c.width,h:c.height,d:id.data,a:/\.png$/i.test(e.name)};
+}
+async function getTex(dir,ref){
+  const key=low(dir+ref);if(key in tc)return tc[key];
+  let res=null;const te=idx[low(dir+ref+'.texture.txt')];
+  if(te){
+    try{
+      const kv={};(await te.async('string')).split(/\r?\n/).forEach(l=>{const i=l.indexOf('=');if(i>0)kv[low(l.slice(0,i).trim())]=l.slice(i+1).trim()});
+      const pe=kv.primary&&idx[low(dir+kv.primary)];
+      if(pe){
+        const P=await decode(pe),d=new Uint8ClampedArray(P.d);let alpha=false;
+        for(let i=3;i<d.length;i+=4)d[i]=255;
+        const ae=kv.alpha&&idx[low(dir+kv.alpha)];
+        if(ae){
+          let A=ae===pe?P:await decode(ae);
+          if(A.w!==P.w||A.h!==P.h){const c1=document.createElement('canvas');c1.width=A.w;c1.height=A.h;c1.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(A.d),A.w,A.h),0,0);
+            const c2=document.createElement('canvas');c2.width=P.w;c2.height=P.h;const x2=c2.getContext('2d');x2.drawImage(c1,0,0,P.w,P.h);A={w:P.w,h:P.h,d:x2.getImageData(0,0,P.w,P.h).data,a:A.a}}
+          let mn=255;
+          for(let i=0;i<d.length;i+=4){const a=A.a?A.d[i+3]:(A.d[i]*.299+A.d[i+1]*.587+A.d[i+2]*.114)|0;d[i+3]=a;if(a<mn)mn=a}
+          alpha=mn<255;if(!alpha)for(let i=3;i<d.length;i+=4)d[i]=255;
+        }
+        const c=document.createElement('canvas');c.width=P.w;c.height=P.h;c.getContext('2d').putImageData(new ImageData(d,P.w,P.h),0,0);
+        res={c,alpha,name:safe(ref)};
+      }
+    }catch(err){console.warn(ref,err)}
+  }
+  return tc[key]=res;
+}
+const png=c=>new Promise(r=>c.toBlob(b=>b.arrayBuffer().then(a=>r(new Uint8Array(a))),'image/png'));
+
+/* ---------- mesh ---------- */
+async function loadMesh(e){
+  const ch=parseIM(await e.async('arraybuffer')),ex=ch.extra,dir=dirOf(e.name),parts=[],seen={};
+  for(const c of ch){
+    const tex=c.mat&&c.mat.tex?await getTex(dir,c.mat.tex):null,g=c.g,vc=g.vc,pos=new Float32Array(vc*3),nrm=new Float32Array(vc*3),uv=new Float32Array(vc*2);
+    for(let i=0;i<vc;i++){ // Trainz Z-up -> Y-up
+      const x=g.vf[i*5],y=g.vf[i*5+1],z=g.vf[i*5+2];pos[i*3]=x;pos[i*3+1]=z;pos[i*3+2]=-y;
+      nrm[i*3]=g.nr[i*3];nrm[i*3+1]=g.nr[i*3+2];nrm[i*3+2]=-g.nr[i*3+1];uv[i*2]=g.vf[i*5+3];uv[i*2+1]=g.vf[i*5+4]}
+    const base=safe(c.mat?c.mat.name:'none'),k=base+'|'+(tex?tex.name:'');
+    if(!(k in seen))seen[k]=Object.keys(seen).filter(z=>z.split('|')[0]===base).length?base+'_'+Object.keys(seen).length:base;
+    parts.push({pos,nrm,uv,idx:g.ix,tex,mtl:seen[k],vc,dc:c.mat&&c.mat.dc});
+  }
+  return{name:safe(e.name.split('/').pop().replace(/\.im$/i,'')),parts,extra:ex};
+}
+
+/* ---------- export ---------- */
+function toOBJ(m){
+  const L=['# Trainz Mod Extractor','mtllib '+m.name+'.mtl','o '+m.name];let vo=0;
+  m.parts.forEach((p,i)=>{L.push('g part'+i+'_'+p.mtl,'usemtl '+p.mtl);
+    for(let j=0;j<p.vc;j++)L.push('v '+p.pos[j*3].toFixed(6)+' '+p.pos[j*3+1].toFixed(6)+' '+p.pos[j*3+2].toFixed(6));
+    for(let j=0;j<p.vc;j++)L.push('vt '+p.uv[j*2].toFixed(6)+' '+(1-p.uv[j*2+1]).toFixed(6));
+    for(let j=0;j<p.vc;j++)L.push('vn '+p.nrm[j*3].toFixed(5)+' '+p.nrm[j*3+1].toFixed(5)+' '+p.nrm[j*3+2].toFixed(5));
+    for(let j=0;j<p.idx.length;j+=3){const a=p.idx[j]+1+vo,b=p.idx[j+1]+1+vo,c=p.idx[j+2]+1+vo;L.push(`f ${a}/${a}/${a} ${b}/${b}/${b} ${c}/${c}/${c}`)}
+    vo+=p.vc});
+  const M=[],done={};
+  m.parts.forEach(p=>{if(done[p.mtl])return;done[p.mtl]=1;M.push('newmtl '+p.mtl,'Kd 1 1 1','Ka 0 0 0','Ks 0 0 0');
+    if(p.tex){M.push('map_Kd textures/'+p.tex.name+'.png');if(p.tex.alpha)M.push('map_d textures/'+p.tex.name+'.png')}M.push('')});
+  return[L.join('\n')+'\n',M.join('\n')];
+}
+async function toGLB(m){
+  const bin=[],views=[],accs=[],imgs=[],texs=[],mats=[],prims=[],ii={},mi={};let len=0;
+  const add=(u,tg)=>{const pad=(4-len%4)%4;if(pad){bin.push(new Uint8Array(pad));len+=pad}views.push({buffer:0,byteOffset:len,byteLength:u.length,...(tg?{target:tg}:{})});bin.push(u);len+=u.length;return views.length-1};
+  const f8=a=>new Uint8Array(a.buffer,a.byteOffset,a.byteLength);
+  for(const p of m.parts){
+    const at={};
+    for(const[k,a,t,n]of[['POSITION',p.pos,'VEC3',3],['NORMAL',p.nrm,'VEC3',3],['TEXCOORD_0',p.uv,'VEC2',2]]){
+      const acc={bufferView:add(f8(a),34962),componentType:5126,count:p.vc,type:t};
+      if(k==='POSITION'){const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<p.vc;i++)for(let j=0;j<3;j++){const v=a[i*3+j];if(v<mn[j])mn[j]=v;if(v>mx[j])mx[j]=v}acc.min=mn;acc.max=mx}
+      accs.push(acc);at[k]=accs.length-1}
+    accs.push({bufferView:add(f8(p.idx),34963),componentType:5123,count:p.idx.length,type:'SCALAR'});
+    if(!(p.mtl in mi)){
+      const gm={name:p.mtl,doubleSided:true,pbrMetallicRoughness:{metallicFactor:0,roughnessFactor:.85}};
+      if(p.tex){
+        if(!(p.tex.name in ii)){imgs.push({bufferView:add(await png(p.tex.c)),mimeType:'image/png',name:p.tex.name});ii[p.tex.name]=imgs.length-1}
+        texs.push({sampler:0,source:ii[p.tex.name]});gm.pbrMetallicRoughness.baseColorTexture={index:texs.length-1};
+        if(p.tex.alpha)gm.alphaMode='BLEND';
+      }else gm.pbrMetallicRoughness.baseColorFactor=[.35,.35,.35,1];
+      mats.push(gm);mi[p.mtl]=mats.length-1;
+    }
+    prims.push({attributes:at,indices:accs.length-1,material:mi[p.mtl],mode:4});
+  }
+  while(len%4){bin.push(new Uint8Array(1));len++}
+  const doc={asset:{version:'2.0',generator:'trainz-extractor-web'},scene:0,scenes:[{nodes:[0]}],nodes:[{mesh:0,name:m.name}],meshes:[{name:m.name,primitives:prims}],buffers:[{byteLength:len}],bufferViews:views,accessors:accs,materials:mats,samplers:[{magFilter:9729,minFilter:9987,wrapS:10497,wrapT:10497}]};
+  if(imgs.length){doc.images=imgs;doc.textures=texs}
+  let js=new TextEncoder().encode(JSON.stringify(doc));const jl=js.length+(4-js.length%4)%4,js2=new Uint8Array(jl).fill(32);js2.set(js);
+  const out=new Uint8Array(12+8+jl+8+len),dv=new DataView(out.buffer);
+  dv.setUint32(0,0x46546C67,true);dv.setUint32(4,2,true);dv.setUint32(8,out.length,true);dv.setUint32(12,jl,true);dv.setUint32(16,0x4E4F534A,true);out.set(js2,20);
+  dv.setUint32(20+jl,len,true);dv.setUint32(24+jl,0x004E4942,true);let o=28+jl;for(const b of bin){out.set(b,o);o+=b.length}
+  return out;
+}
+async function addMesh(zip,m,prefix){
+  const[o,mt]=toOBJ(m);zip.file(prefix+m.name+'.obj',o);zip.file(prefix+m.name+'.mtl',mt);zip.file(prefix+m.name+'.glb',await toGLB(m));
+  const seen={};for(const p of m.parts)if(p.tex&&!seen[p.tex.name]){seen[p.tex.name]=1;zip.file(prefix+'textures/'+p.tex.name+'.png',await png(p.tex.c))}
+}
+async function save(zip,filename){
+  const data=await zip.generateAsync({type:'uint8array',compression:'DEFLATE',compressionOptions:{level:3}});
+  if(!dl){st('Download tidak tersedia di tampilan ini. Buka artifact di browser.');return}
+  try{await dl.save({filename,data});st('Selesai: '+filename)}catch(e){st(e&&e.code==='declined'?'Download dibatalkan.':'Gagal menyimpan: '+(e&&e.message||e))}
+}
+/* ---------- .im writer (Y-up -> Trainz Z-up) ---------- */
+const p4=b=>{const o=new Uint8Array(Math.ceil(b.length/4)*4);o.set(b);return o};
+function writeIM(m){
+  const enc=new TextEncoder(),chs=[],mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];
+  for(const p of m.parts){
+    const vc=p.vc,ic=p.idx.length,tc=ic/3,zp=new Float32Array(vc*3),zn=new Float32Array(vc*3);
+    for(let i=0;i<vc;i++){zp[i*3]=p.pos[i*3];zp[i*3+1]=-p.pos[i*3+2];zp[i*3+2]=p.pos[i*3+1];zn[i*3]=p.nrm[i*3];zn[i*3+1]=-p.nrm[i*3+2];zn[i*3+2]=p.nrm[i*3+1];
+      for(let j=0;j<3;j++){if(zp[i*3+j]<mn[j])mn[j]=zp[i*3+j];if(zp[i*3+j]>mx[j])mx[j]=zp[i*3+j]}}
+    // MATL
+    let base=p.mtl.replace(/\.(onetex|notex|reflect)$/,'');if(!/[_.]m$/.test(base)&&!/[_.]m\./.test(p.mtl))base+='_m';
+    const nm=p4(enc.encode(base+(p.tex?'.onetex':'.notex'))),path=p.tex?p4(enc.encode(p.tex.name+'.texture')):null;
+    const ml=new DataView(new ArrayBuffer(8+nm.length+(p.tex?64+8+4+path.length+4:68)));
+    ml.setUint32(0,103,true);ml.setUint32(4,nm.length,true);new Uint8Array(ml.buffer).set(nm,8);let o=8+nm.length;
+    if(!p.tex)ml.setFloat32(o+8,1,true);
+    else{const dc=p.dc||[1,1,1],f=[0,0,1,...dc,...dc,0,0,0,0,0,0,32];f.forEach((v,i)=>ml.setFloat32(o+i*4,v,true));o+=64;
+      ml.setUint32(o,1,true);ml.setUint32(o+4,1,true);ml.setUint32(o+8,path.length,true);new Uint8Array(ml.buffer).set(path,o+12);ml.setFloat32(o+12+path.length,1,true)}
+    // GEOM
+    const g=new DataView(new ArrayBuffer(40+vc*20+ic*2+vc*12+tc*12)),fn=[];let area=0;
+    for(let t=0;t<tc;t++){const a=p.idx[t*3]*3,b=p.idx[t*3+1]*3,c=p.idx[t*3+2]*3,ux=zp[b]-zp[a],uy=zp[b+1]-zp[a+1],uz=zp[b+2]-zp[a+2],vx=zp[c]-zp[a],vy=zp[c+1]-zp[a+1],vz=zp[c+2]-zp[a+2];
+      const cx=uy*vz-uz*vy,cy=uz*vx-ux*vz,cz=ux*vy-uy*vx,l=Math.hypot(cx,cy,cz);area+=l/2;fn.push(cx/(l||1),cy/(l||1),cz/(l||1))}
+    [201,4,0].forEach((v,i)=>g.setUint32(i*4,v,true));g.setFloat32(12,area,true);[vc,tc,ic,tc,0,0].forEach((v,i)=>g.setUint32(16+i*4,v,true));o=40;
+    for(let i=0;i<vc;i++){for(let j=0;j<3;j++)g.setFloat32(o+j*4,zp[i*3+j],true);g.setFloat32(o+12,p.uv[i*2],true);g.setFloat32(o+16,p.uv[i*2+1],true);o+=20}
+    for(let i=0;i<ic;i++,o+=2)g.setUint16(o,p.idx[i],true);
+    for(let i=0;i<vc*3;i++,o+=4)g.setFloat32(o,zn[i],true);
+    for(let i=0;i<tc*3;i++,o+=4)g.setFloat32(o,fn[i],true);
+    const inner=new Uint8Array(8+8+ml.byteLength+8+g.byteLength),iv=new DataView(inner.buffer);
+    iv.setUint32(0,100,true);[[8,'MATL',ml],[16+ml.byteLength,'GEOM',g]].forEach(([q,t,d])=>{inner.set(enc.encode(t),q);iv.setUint32(q+4,d.byteLength,true);inner.set(new Uint8Array(d.buffer),q+8)});
+    const ch=new Uint8Array(8+inner.length);ch.set(enc.encode('CHNK'));new DataView(ch.buffer).setUint32(4,inner.length,true);ch.set(inner,8);chs.push(ch);
+  }
+  const info=new DataView(new ArrayBuffer(68));[104,0,0,0].forEach((v,i)=>info.setUint32(i*4,v,true));info.setFloat32(16,1,true);info.setUint32(32,m.parts.length,true);[...mn,...mx].forEach((v,i)=>info.setFloat32(44+i*4,v,true));
+  const ex=(m.extra||[]),body=[enc.encode('IDXM'),enc.encode('INFO'),new Uint8Array(new Uint32Array([68]).buffer),new Uint8Array(info.buffer),...chs,...ex];
+  const len=body.reduce((a,b)=>a+b.length,0),out=new Uint8Array(8+len);out.set(enc.encode('JIRF'));new DataView(out.buffer).setUint32(4,len,true);let q=8;for(const b of body){out.set(b,q);q+=b.length}
+  return out;
+}
+function tga32(im){
+  const w=im.width,h=im.height,o=new Uint8Array(18+w*h*4);o[2]=2;o[12]=w&255;o[13]=w>>8;o[14]=h&255;o[15]=h>>8;o[16]=32;o[17]=0x28;
+  for(let i=0,q=18;i<w*h*4;i+=4,q+=4){o[q]=im.data[i+2];o[q+1]=im.data[i+1];o[q+2]=im.data[i];o[q+3]=im.data[i+3]}
+  return o;
+}
+function toSTL(m){
+  let n=0;m.parts.forEach(p=>n+=p.idx.length/3);const b=new DataView(new ArrayBuffer(84+n*50));b.setUint32(80,n,true);let o=84;
+  for(const p of m.parts)for(let t=0;t<p.idx.length;t+=3){const v=[0,1,2].map(k=>p.idx[t+k]*3),P=v.map(a=>[p.pos[a],p.pos[a+1],p.pos[a+2]]);
+    const u=P[1].map((x,j)=>x-P[0][j]),w=P[2].map((x,j)=>x-P[0][j]),c=[u[1]*w[2]-u[2]*w[1],u[2]*w[0]-u[0]*w[2],u[0]*w[1]-u[1]*w[0]],l=Math.hypot(...c)||1;
+    [...c.map(x=>x/l),...P[0],...P[1],...P[2]].forEach((x,i)=>b.setFloat32(o+i*4,x,true));o+=50}
+  return new Uint8Array(b.buffer);
+}
+async function pack(z,m,fmt,pf){
+  const seen={};
+  if(fmt==='im'){z.file(pf+m.name+'.im',writeIM(m));
+    for(const p of m.parts)if(p.tex&&!seen[p.tex.name]){seen[p.tex.name]=1;const t=p.tex;
+      z.file(pf+t.name+'.tga',tga32(t.c.getContext('2d').getImageData(0,0,t.c.width,t.c.height)));
+      z.file(pf+t.name+'.texture.txt','Primary='+t.name+'.tga\r\n'+(t.alpha?'Alpha='+t.name+'.tga\r\n':'')+'Tile=st\r\nhint=dynamic')}}
+  else if(fmt==='obj'){const[o,mt]=toOBJ(m);z.file(pf+m.name+'.obj',o);z.file(pf+m.name+'.mtl',mt);
+    for(const p of m.parts)if(p.tex&&!seen[p.tex.name]){seen[p.tex.name]=1;z.file(pf+'textures/'+p.tex.name+'.png',await png(p.tex.c))}}
+  else if(fmt==='glb')z.file(pf+m.name+'.glb',await toGLB(m));
+  else z.file(pf+m.name+'.stl',toSTL(m));
+}
+
+/* ---------- import model 3D ---------- */
+const GL=['glb','gltf'],imgOk=async o=>{for(let i=0;i<30;i++){let w=false;o.traverse(m=>{if(m.isMesh)[].concat(m.material).forEach(a=>{if(a&&a.map&&!a.map.image)w=true})});if(!w)return;await new Promise(r=>setTimeout(r,100))}};
+async function importFile(f){
+  const x=f.name.split('.').pop().toLowerCase(),L=THREE;let o;
+  if(x==='obj')o=new L.OBJLoader().parse(await f.text());
+  else if(GL.includes(x)){const d=x==='gltf'?await f.text():await f.arrayBuffer();o=(await new Promise((ok,no)=>new L.GLTFLoader().parse(d,'',ok,no))).scene}
+  else if(x==='fbx')o=new L.FBXLoader().parse(await f.arrayBuffer(),'');
+  else if(x==='stl'||x==='ply'){const g=(x==='stl'?new L.STLLoader():new L.PLYLoader()).parse(await f.arrayBuffer());o=new L.Mesh(g,new L.MeshStandardMaterial({color:0xbbbbbb}))}
+  else if(x==='dae')o=new L.ColladaLoader().parse(await f.text(),'').scene;
+  else throw new Error('Format .'+x+' belum didukung');
+  await imgOk(o);return fromObj(o,safe(f.name.replace(/\.[^.]+$/,'')),!GL.includes(x));
+}
+function fromObj(o,name,flip){
+  o.updateMatrixWorld(true);const parts=[],tx=new Map(),ids=new Map(),v=new THREE.Vector3();
+  const colTex=c=>{const h=c.getHexString(),k='c'+h;if(!tx.has(k)){const cv=document.createElement('canvas');cv.width=cv.height=4;const x=cv.getContext('2d');x.fillStyle='#'+h;x.fillRect(0,0,4,4);tx.set(k,{c:cv,alpha:false,name:name+'_col_'+h})}return tx.get(k)};
+  const texOf=mat=>{
+    const mp=mat&&mat.map,im=mp&&mp.image;if(!im)return mat&&mat.color?colTex(mat.color):null;
+    if(tx.has(mp))return tx.get(mp);const w=im.naturalWidth||im.width,h=im.naturalHeight||im.height;if(!w)return null;
+    const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(im,0,0);let a=false;
+    if(mat.transparent||mat.alphaTest>0){const d=x.getImageData(0,0,w,h).data;for(let i=3;i<d.length;i+=4)if(d[i]<255){a=true;break}}
+    const t={c,alpha:a,name:name+'_tex'+tx.size};tx.set(mp,t);return t};
+  o.traverse(m=>{
+    const g=m.geometry,P=g&&g.attributes.position;if(!m.isMesh||!P)return;
+    if(!g.attributes.normal)g.computeVertexNormals();
+    const N=g.attributes.normal,U=g.attributes.uv,I=g.index,nm=new THREE.Matrix3().getNormalMatrix(m.matrixWorld),mats=[].concat(m.material);
+    const groups=g.groups.length?g.groups:[{start:0,count:I?I.count:P.count,materialIndex:0}];
+    for(const gr of groups){
+      const mat=mats[gr.materialIndex]||mats[0];if(!ids.has(mat))ids.set(mat,ids.size);
+      const t=texOf(mat),mname=safe((mat&&mat.name)||'mat')+'_'+ids.get(mat);
+      let map=new Map(),pos=[],nrm=[],uv=[],idx=[];
+      const flush=()=>{if(idx.length)parts.push({pos:new Float32Array(pos),nrm:new Float32Array(nrm),uv:new Float32Array(uv),idx:new Uint16Array(idx),vc:pos.length/3,tex:t,mtl:mname});map=new Map();pos=[];nrm=[];uv=[];idx=[]};
+      for(let i=gr.start;i+2<gr.start+gr.count;i+=3){
+        if(map.size>65530)flush();
+        for(let k=0;k<3;k++){const a=I?I.getX(i+k):i+k;let r=map.get(a);
+          if(r===undefined){r=map.size;map.set(a,r);v.fromBufferAttribute(P,a).applyMatrix4(m.matrixWorld);pos.push(v.x,v.y,v.z);
+            v.fromBufferAttribute(N,a).applyMatrix3(nm).normalize();nrm.push(v.x,v.y,v.z);const u=U?U.getX(a):0,w=U?U.getY(a):0;uv.push(u,flip?1-w:w)}
+          idx.push(r)}}
+      flush();
+    }});
+  if(!parts.length)throw new Error('Tidak ada mesh di file ini');
+  return{name,parts,extra:[]};
+}
+function bbox(m){const a=[1e9,1e9,1e9],b=[-1e9,-1e9,-1e9];for(const p of m.parts)for(let i=0;i<p.pos.length;i+=3)for(let j=0;j<3;j++){const v=p.pos[i+j];if(v<a[j])a[j]=v;if(v>b[j])b[j]=v}return[a,b]}
+function xform(raw,s,fit,orig){
+  const[a,b]=bbox(raw),mx=Math.max(...b.map((v,j)=>v-a[j])),c=a.map((v,j)=>(v+b[j])/2);let k=s,to=c.map(v=>v*s);
+  if(fit&&orig){const[oa,ob]=bbox(orig);k=s*Math.max(...ob.map((v,j)=>v-oa[j]))/mx;to=[(oa[0]+ob[0])/2,oa[1]+(b[1]-a[1])*k/2,(oa[2]+ob[2])/2]}
+  return{...raw,parts:raw.parts.map(p=>{const q=new Float32Array(p.pos.length);for(let i=0;i<q.length;i+=3)for(let j=0;j<3;j++)q[i+j]=(p.pos[i+j]-c[j])*k+to[j];return{...p,pos:q}})};
+}
+
+/* ---------- preview 3D ---------- */
+function mkView(cv){
+  const R=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true});R.outputEncoding=THREE.sRGBEncoding;
+  const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(45,1,.05,3000),DL=new THREE.DirectionalLight(0xffffff,.8);S.add(new THREE.HemisphereLight(0xffffff,0x667788,.9));DL.position.set(5,10,7);S.add(DL);
+  let grp=null,tgt=new THREE.Vector3(),th=.8,ph=1.2,ds=10,pd=null;
+  const draw=()=>{C.position.set(tgt.x+ds*Math.sin(ph)*Math.sin(th),tgt.y+ds*Math.cos(ph),tgt.z+ds*Math.sin(ph)*Math.cos(th));C.lookAt(tgt);R.render(S,C)};
+  const size=()=>{const w=cv.clientWidth,h=cv.clientHeight;if(!w)return;R.setSize(w,h,false);C.aspect=w/h;C.updateProjectionMatrix();draw()};
+  cv.onpointerdown=e=>{pd=[e.clientX,e.clientY];cv.setPointerCapture(e.pointerId)};
+  cv.onpointermove=e=>{if(!pd)return;th-=(e.clientX-pd[0])*.01;ph=Math.min(3.1,Math.max(.05,ph-(e.clientY-pd[1])*.01));pd=[e.clientX,e.clientY];draw()};
+  cv.onpointerup=()=>pd=null;cv.onwheel=e=>{e.preventDefault();ds*=Math.exp(e.deltaY*.001);draw()};addEventListener('resize',size);
+  return{size,set(m){
+    if(grp){S.remove(grp);grp.traverse(o=>o.geometry&&o.geometry.dispose())}grp=new THREE.Group();const T=new Map();
+    for(const p of m.parts){
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p.pos,3));g.setAttribute('normal',new THREE.BufferAttribute(p.nrm,3));g.setAttribute('uv',new THREE.BufferAttribute(p.uv,2));g.setIndex(new THREE.BufferAttribute(p.idx,1));
+      const o={side:THREE.DoubleSide,color:p.tex?0xffffff:0x777777};
+      if(p.tex){let t=T.get(p.tex);if(!t){t=new THREE.CanvasTexture(p.tex.c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.flipY=false;t.encoding=THREE.sRGBEncoding;t.anisotropy=4;T.set(p.tex,t)}o.map=t;if(p.tex.alpha){o.transparent=true;o.depthWrite=false}}
+      grp.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial(o)));}
+    S.add(grp);const b=new THREE.Box3().setFromObject(grp),sp=new THREE.Vector3();b.getSize(sp);b.getCenter(tgt);ds=Math.max(sp.length(),.05)*1.1;size()}};
+}
+
+/* ---------- slot objek ---------- */
+let IMS=[];
+const stats=m=>m.parts.length+' part, '+m.parts.reduce((a,p)=>a+p.vc,0).toLocaleString('id')+' vertex, '+m.parts.reduce((a,p)=>a+p.idx.length/3,0).toLocaleString('id')+' segitiga';
+function mkSlot(n){
+  const el=document.createElement('section');el.className='slot';
+  el.innerHTML='<h2>Objek</h2><select class="sel"></select><div class="info"></div><div class="row"><button class="b imp">Import model 3D</button><input class="file" type="file" hidden accept=".obj,.glb,.gltf,.fbx,.stl,.ply,.dae"><label>Skala <input class="sc" type="number" value="1" step="any" min="0.0001"></label><label><input class="fit" type="checkbox" checked> Samakan ukuran dengan objek asli</label></div><div class="row"><select class="fmt"><option value="im">.im (Trainz)</option><option value="obj">OBJ + MTL</option><option value="glb">GLB</option><option value="stl">STL</option></select><button class="b cv" disabled>Convert objek</button></div>';
+  $('#slots').append(el);el.addEventListener('click',()=>activate(S));
+  const q=s=>el.querySelector(s),S={el,n,orig:null,raw:null,model:null};
+  S.fill=()=>{const s=q('.sel');s.textContent='';const o0=new Option(IMS.length?'(pilih mesh dari zip)':'(tidak ada zip, import model langsung)','');s.add(o0);IMS.forEach((e,i)=>s.add(new Option(e.name.split('/').slice(-2).join('/'),i)))};
+  S.refresh=()=>{
+    if(!S.orig&&!S.raw){q('.info').textContent='Belum ada model';q('.cv').disabled=true;return}
+    S.model=S.raw?xform(S.raw,+q('.sc').value||1,q('.fit').checked,S.orig):S.orig;S.model.name=(S.orig||S.raw).name;
+    activate(S);q('.info').textContent=(S.raw?'Model impor: '+S.raw.name+' | ':'Mesh asli | ')+stats(S.model);q('.cv').disabled=false};
+  S.load=async i=>{try{st('Memuat mesh...');S.orig=await loadMesh(IMS[i]);S.raw=null;S.refresh();st('')}catch(e){st('Gagal memuat: '+e.message)}};
+  q('.sel').onchange=e=>{if(e.target.value==='')S.orig=null;else return S.load(+e.target.value);S.refresh()};
+  q('.imp').onclick=()=>q('.file').click();
+  q('.file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;st('Mengimpor '+f.name+'...');
+    try{S.raw=await importFile(f);if(!S.orig)q('.fit').checked=false;S.refresh();st('Import berhasil: '+f.name)}catch(err){st('Gagal import: '+(err.message||err))}};
+  q('.sc').oninput=q('.fit').onchange=()=>S.raw&&S.refresh();
+  q('.cv').onclick=()=>S.model&&run('Mengonversi objek '+n,async()=>{const f=q('.fmt').value,z=new JSZip();await pack(z,S.model,f,'');await save(z,S.model.name+'_'+f+'.zip')});
+  S.fmt=()=>q('.fmt').value;S.fill();return S;
+}
+const VIEW=mkView($('#pv'));
+function activate(S){slots.forEach(s=>s.el.classList.toggle('act',s===S));if(S.model){VIEW.set(S.model);$('#pvt').textContent='Preview: '+S.model.name}}
+const slots=[mkSlot(1)];
+async function run(label,fn){
+  if(busy)return;busy=true;document.querySelectorAll('.b').forEach(b=>b.disabled=true);st(label+'...');
+  try{await fn()}catch(e){st('Gagal: '+(e&&e.message||e))}
+  busy=false;document.querySelectorAll('.b').forEach(b=>b.disabled=false);slots.forEach(s=>s.el.querySelector('.cv').disabled=!s.model);
+}
+const toks=e=>[...new Set(e.name.split('/').pop().replace(/\.im$/i,'').toLowerCase().split(/[^a-z0-9]+/).filter(t=>t.length>=3&&!/^\d+$/.test(t)))];
+function groupIMS(list){
+  const par=list.map((_,i)=>i),f=i=>par[i]===i?i:(par[i]=f(par[i])),first=new Map(),g=new Map();
+  list.forEach((e,i)=>toks(e).forEach(t=>{if(first.has(t))par[f(i)]=f(first.get(t));else first.set(t,i)}));
+  list.forEach((e,i)=>{const r=f(i);g.set(r,(g.get(r)||[]).concat(e))});return[...g.values()];
+}
+function groupName(es){
+  const c={};es.forEach(e=>toks(e).forEach(t=>c[t]=(c[t]||0)+1));
+  const t=Object.keys(c).filter(k=>c[k]>1).sort((a,b)=>c[b]-c[a]).slice(0,3);
+  return safe(t.length?t.join('_'):es[0].name.split('/').pop().replace(/\.im$/i,''));
+}
+function mergeModels(ms,name){
+  const tn=new Map(),used={},mu={},parts=[];
+  for(const m of ms)for(const p of m.parts){
+    let t=p.tex;
+    if(t){if(!tn.has(t)){let n=t.name,k=1;while(used[n])n=t.name+'_'+(++k);used[n]=1;tn.set(t,{...t,name:n})}t=tn.get(t)}
+    const key=p.mtl+'|'+(t?t.name:'');if(!(key in mu))mu[key]=p.mtl.replace(/\.(onetex|notex|reflect)$/,'')+'_g'+Object.keys(mu).length;
+    parts.push({...p,tex:t,mtl:mu[key]});
+  }
+  return{name,parts,extra:(ms.find(m=>m.extra&&m.extra.length)||{}).extra||[]};
+}
+$('#e2').onclick=()=>run('Menggabungkan mesh (bisa lama)',async()=>{
+  if(!IMS.length)throw new Error('Buka zip dulu');const z=new JSZip(),G=groupIMS(IMS),f=$('#gfmt').value,used={};let n=0;
+  for(const es of G){let nm=groupName(es);used[nm]=(used[nm]||0)+1;if(used[nm]>1)nm+='_'+used[nm];
+    st('Objek '+(++n)+'/'+G.length+': '+nm+' ('+es.length+' mesh)');
+    const ms=[];for(const e of es){try{ms.push(await loadMesh(e))}catch(err){console.warn(e.name,err)}}
+    if(ms.length)await pack(z,mergeModels(ms,nm),f,nm+'/')}
+  await save(z,'trainz_objek_gabungan_'+f+'.zip')});
+$('#e3').onclick=()=>run('Mengonversi texture',async()=>{
+  const z=new JSZip(),ts=Object.values(idx).filter(e=>/\.texture\.txt$/i.test(e.name));if(!ts.length)throw new Error('Tidak ada texture di zip');let n=0;
+  for(const e of ts){const dir=dirOf(e.name),ref=e.name.slice(dir.length).replace(/\.texture\.txt$/i,'');st('Texture '+(++n)+'/'+ts.length);const t=await getTex(dir,ref);if(t)z.file(dir.split('/').filter(Boolean).map(safe).join('/')+'/'+t.name+'.png',await png(t.c))}
+  await save(z,'trainz_texture_png.zip')});
+
+/* ---------- input zip ---------- */
+async function openZip(file){
+  st('Membaca zip...');
+  try{
+    Z=await JSZip.loadAsync(file);idx={};tc={};Z.forEach((p,e)=>{if(!e.dir)idx[low(p)]=e});
+    IMS=Object.values(idx).filter(e=>/\.im$/i.test(e.name)).sort((a,b)=>a.name<b.name?-1:1);
+    if(!IMS.length){st('Tidak ada file .im di zip ini.');return}
+    slots.forEach(s=>s.fill());st(IMS.length+' mesh ditemukan');
+    for(let i=0;i<1;i++){const sel=document.querySelectorAll('.sel')[i];if(IMS[i]){sel.value=i;await slots[i].load(i)}}slots[0].model&&activate(slots[0]);
+  }catch(err){st('Gagal membuka zip: '+(err.message||err))}
+}
+const dz=$('#drop');dz.onclick=()=>$('#f').click();$('#f').onchange=e=>e.target.files[0]&&openZip(e.target.files[0]);
+dz.ondragover=e=>{e.preventDefault();dz.classList.add('on')};dz.ondragleave=()=>dz.classList.remove('on');
+dz.ondrop=e=>{e.preventDefault();dz.classList.remove('on');e.dataTransfer.files[0]&&openZip(e.dataTransfer.files[0])};
+</script>
+</body>
+</html>
